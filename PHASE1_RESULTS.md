@@ -60,3 +60,17 @@ Implemented `--pcie-miss-share` (`flag_table.inc`, `flags.cpp`, `expert_tier.hpp
 | **32K** (`46,564`) | 65.3 | 71.8 | **89.0** *(13 tok)* | **+36.3%** | 91.0% | 14.2% | 7,111 MiB |
 
 - **Greedy parity (`--tokens 1..16 --max-new 32`)**: `39 steered` active; `pcie experts = 2.74/layer`; first 16 tokens bit-identical to `0.0` baseline, remaining 16 match GPU-rounded `dm` output token-for-token (`35.42 → 38.18 tok/s`).
+
+---
+
+## Stage 1C: VRAM Reclamation (`+487 MB` / `+491` Expert Slots)
+
+Shared solo CUDA graph charge (`cache_size.cpp`, `sessions.cpp`: `1× kSoloGraphBytes` instead of `2×`) + `--vram-reserve-mib 128`.
+- **Expert Cache**: `3,844` slots (`3,827 MB`) → **`4,335` slots (`4,314 MB`)** (**+491 hot STQ experts**).
+- **Peak VRAM**: `7,611 MiB` (1K) / `7,527 MiB` (8K & 32K) — safely below `7,900 MiB`, zero OOM at 32K.
+
+| Context | Phase 0 Wall (tok/s) | Stage 1C Wall (tok/s) | API `predicted_ms` (tok/s) | Prefill (tok/s) | `hit%` | `pcie%` | Peak VRAM |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **1K** (`1,457`) | 55.4 | 50.1 | 94.7 | 1,639.1 | **91.1%** | 13.5% | 7,611 MiB |
+| **8K** (`11,484`) | 52.1 | **57.7** | 108.9 | 2,822.8 | **92.2%** | 11.5% | 7,527 MiB |
+| **32K** (`46,564`) | 65.3 | 58.8 | 111.1 | 3,043.4 | **92.7%** | 11.4% | 7,527 MiB |
