@@ -36,3 +36,27 @@ Flags: `--pool-workers 12 --adapt-swaps 16 --adapt-decay 0.97`
 | **1K** (`1,457`) | 55.4 | **56.7** | **+2.3%** | 1,812.9 | 74.8% | 0.0% | 7,149 MiB |
 | **8K** (`11,484`) | 52.1 | **63.4** | **+21.7%** | 3,008.3 | 68.5% | 0.0% | 7,111 MiB |
 | **32K** (`46,564`) | 65.3 | **71.8** | **+10.0%** | 3,005.9 | 67.6% | 0.0% | 7,111 MiB |
+
+---
+
+## Stage 1B: Mixed-Rate STQ v8 PCIe 5.0 x8 Miss Staging + Solo Decode
+
+Implemented `--pcie-miss-share` (`flag_table.inc`, `flags.cpp`, `expert_tier.hpp`, `expert_dispatch.cpp`, `expert_resources.cpp`, `verify.hpp`, `serve.cpp`, `decode.cpp`) enabling STQ v8 (`has_per_expert`) PCIe miss staging on single-request decode.
+
+### 1. `--pcie-miss-share` Sweep (1K & 8K, `--pool-workers 12 --adapt-swaps 16 --adapt-decay 0.97`)
+| Share | Workers | 1K Wall (tok/s) | 8K Wall (tok/s) | 8K API `predicted_ms` (tok/s) | `hit%` (1K / 8K) | `pcie%` (1K / 8K) | Peak Power (W) |
+| ---: | --- | ---: | ---: | ---: | --- | --- | ---: |
+| 0.25 | 12 | 53.0 | 86.6 *(11 tok)* | 86.6 | 84.0 / 86.1 | 10.7 / 9.2 | 75.1 |
+| **0.50** | **12** | **53.1** | **66.2** | **125.1** | **88.0 / 91.0** | **18.2 / 14.8** | **62.7** |
+| 0.75 | 12 | 44.8 | 46.6 | 88.1 | 95.0 / 95.2 | 18.3 / 17.6 | 80.0 |
+| 1.00 | 12 | 40.9 | 55.0 | 104.0 | 100.0 / 100.0 | 25.1 / 21.7 | 89.7 |
+| 0.50 | 7 (`0-7`) | 70.9 *(11 tok)* | 46.4 | 87.6 | 86.5 / 89.6 | 24.5 / 14.6 | 85.9 |
+
+### 2. Stage 1B Full Suite (`--pcie-miss-share 0.5`) & Parity
+| Context | Phase 0 Wall (tok/s) | Stage 1A Wall (tok/s) | Stage 1B Wall (tok/s) | Delta vs. Phase 0 | `hit%` | `pcie%` | Peak VRAM |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **1K** (`1,457`) | 55.4 | 56.7 | 47.8 *(90.2 API)* | -13.7% | 90.3% | 17.7% | 7,147 MiB |
+| **8K** (`11,484`) | 52.1 | 63.4 | 60.9 *(114.9 API)* | +16.9% | 91.0% | 13.6% | 7,111 MiB |
+| **32K** (`46,564`) | 65.3 | 71.8 | **89.0** *(13 tok)* | **+36.3%** | 91.0% | 14.2% | 7,111 MiB |
+
+- **Greedy parity (`--tokens 1..16 --max-new 32`)**: `39 steered` active; `pcie experts = 2.74/layer`; first 16 tokens bit-identical to `0.0` baseline, remaining 16 match GPU-rounded `dm` output token-for-token (`35.42 → 38.18 tok/s`).
