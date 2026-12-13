@@ -22,6 +22,6 @@ exec ./bin/basalt serve models/Qwen4-35B-A3B-STQ-2.500bpw-8GB.basalt \
   --pool-workers 12 \
   --adapt-swaps 16 \
   --adapt-decay 0.97 \
-  --pcie-miss-share 0.5 \
+  --pcie-miss-share 0.25 \
   --vram-reserve-mib 128 \
   "$@"
