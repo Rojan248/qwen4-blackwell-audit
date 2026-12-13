@@ -74,3 +74,32 @@ Shared solo CUDA graph charge (`cache_size.cpp`, `sessions.cpp`: `1× kSoloGraph
 | **1K** (`1,457`) | 55.4 | 50.1 | 94.7 | 1,639.1 | **91.1%** | 13.5% | 7,611 MiB |
 | **8K** (`11,484`) | 52.1 | **57.7** | 108.9 | 2,822.8 | **92.2%** | 11.5% | 7,527 MiB |
 | **32K** (`46,564`) | 65.3 | 58.8 | 111.1 | 3,043.4 | **92.7%** | 11.4% | 7,527 MiB |
+
+---
+
+## Stage 1D: Cherry-Pick PR #2441 (`cp.async` STQ `PAIR1`) + Fresh `nsys` Trace
+
+Cherry-picked `jesdga95/basalt` PR #2441 (`3d583b5c9` + `2a2e4b7af`) cleanly onto `feat/stage1d-pr2441` (no conflicts with `cvec_joint_kernel`, kernel stack `752` B within limit).
+
+| Context | Phase 0 Wall (tok/s) | Stage 1D Wall (tok/s) | Delta vs. Phase 0 | API `predicted_ms` (tok/s) | Prefill (tok/s) | `hit%` | `pcie%` | Peak VRAM |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **1K** (`1,457`) | 55.4 | 50.5 | -8.8% | 95.4 | 1,656.3 | **92.1%** | 14.9% | 7,611 MiB |
+| **8K** (`11,484`) | 52.1 | **71.0** | **+36.3%** | **134.2** | 2,846.9 | **92.2%** | 11.9% | 7,527 MiB |
+| **32K** (`46,564`) | 65.3 | **84.0** | **+28.6%** | 84.0 *(13 tok)* | **3,140.0** | **92.3%** | 12.8% | 7,527 MiB |
+
+### Nsight Systems 32-Token Trace Delta (Phase 0 vs. Stage 1D)
+- **CUDA D2H Memcpy**: `20.9 ms` (`4.1%`, `240.7 MB`) → **`1.41 ms` (`0.3%`, `18.1 MB`)** (**-93.2% D2H stall time**).
+- **CUDA H2D Memcpy**: `463.3 ms` (`90.6%`, `9,521.1 MB`) → `445.3 ms` (`93.6%`, `9,419.8 MB`).
+- **Top GPU Kernels**: `cutlass_80_tensorop_s16816gemm_f16_64x64_32x6_tn_align8` (`26.6%`), `exl3_dequant_kernel<0,36>` (`18.4%`) / `<0,38>` (`11.3%`), `q8_planes_kernel` (`10.4%`).
+
+---
+
+## Final Locked Configuration (`start_qwen4.sh`)
+```bash
+./bin/basalt serve models/Qwen4-35B-A3B-STQ-2.500bpw-8GB.basalt \
+  --kv nvfp4 --max-context 65536 --ple-io direct --vision dynamic \
+  --control-vector models/qwen4-cyber/qwen4-perlayer-glp.gguf \
+  --cvec-mode project --cvec-dir per-layer \
+  --pool-workers 12 --adapt-swaps 16 --adapt-decay 0.97 \
+  --pcie-miss-share 0.5 --vram-reserve-mib 128
+```
