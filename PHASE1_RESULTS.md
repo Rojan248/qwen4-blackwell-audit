@@ -101,5 +101,36 @@ Cherry-picked `jesdga95/basalt` PR #2441 (`3d583b5c9` + `2a2e4b7af`) cleanly ont
   --control-vector models/qwen4-cyber/qwen4-perlayer-glp.gguf \
   --cvec-mode project --cvec-dir per-layer \
   --pool-workers 12 --adapt-swaps 16 --adapt-decay 0.97 \
-  --pcie-miss-share 0.5 --vram-reserve-mib 128
+  --pcie-miss-share 0.25 --vram-reserve-mib 128
 ```
+
+---
+
+## Stage 1.5: Benchmark Fix, Apples-to-Apples PCIe Sweep, `liburing` PLE & Safety Fixes
+
+### Stage 1.5A: `bench_baseline.py` Fix & `--pcie-miss-share` Re-Sweep on Stage 1D Binary
+- **Root cause of `0.529–0.530` ratio in Phase 1**: With `max_tokens=64` and `--answer-room auto`, requests hitting the 16-token thinking budget triggered an internal second generation pass (`</think>` + 18 answer tokens). `timings.predicted_n` summed all `34` tokens while `timings.predicted_ms` only reported the final 18-token pass (`18/34 = 0.5294`). Early-EOS `11–13` token runs never hit the 16-token budget (`1.00×`).
+- **Fix**: Updated [`bench_baseline.py`](bench_baseline.py) to use `reasoning_effort: "none"`, `stream: true`, and a fixed-length prompt (`completion_tokens == 64` in sweep, `128` in standalone), separating `ttft_ms`, `prefill_tok_s`, `decode_wall_tok_s`, and `api_predicted_tok_s`.
+
+| `--pcie-miss-share` | 1K `decode_wall` (tok/s) | 8K `decode_wall` (tok/s) | 32K `decode_wall` (tok/s) | `wall_tg` (1K / 8K / 32K) | `hit%` (1K / 8K / 32K) | `pcie%` (1K / 8K / 32K) |
+| ---: | ---: | ---: | ---: | --- | --- | --- |
+| 0.00 | 218.1 | 212.5 | 228.3 | 189.5 / 177.2 / 187.8 | 67.0 / 75.5 / 77.8 | 0.0 / 0.0 / 0.0 |
+| 0.15 | 220.7 | 260.5 | **291.8** | 196.3 / 229.5 / **253.8** | 75.4 / 84.7 / 86.6 | 10.1 / 5.8 / 5.3 |
+| **0.25** | **246.7** | **283.3** | 286.0 | **216.6 / 247.7** / 248.7 | 79.4 / 87.0 / 89.0 | 15.4 / 9.5 / 8.1 |
+| 0.50 | 214.2 | 219.8 | 249.6 | 188.6 / 197.0 / 219.8 | 88.2 / 92.6 / 93.4 | 23.6 / 13.9 / 12.3 |
+
+- **64K Context Smoke Test (`64,153` prompt tok + `64` decode tok, `--pcie-miss-share 0.25`)**:
+  - `--vram-reserve-mib 128`: **Zero OOM**, `3,159.2 tok/s` prefill, **`230.3 tok/s`** decode wall (`203.3` `s1 done`), `7,527 MiB` VRAM.
+  - `--vram-reserve-mib 256`: **Zero OOM**, `3,077.1 tok/s` prefill, `224.5 tok/s` decode wall (`199.5` `s1 done`), `7,399 MiB` VRAM.
+
+### Stage 1.5B: AVX-VNNI (`vpdpbusd`) & Adaptive Swap D2H Audit
+- **AVX-VNNI**: `objdump -d basalt/bin/basalt | grep -c vpdpbusd` = **`1,303`** instructions (`-mavx2 -mfma -mf16c -mavxvnni -mbmi2` already active in `CMakeLists.txt`).
+- **Adaptive Swap D2H**: `tiers.cpp` (`!src.has_resident(s.lout, s.out)`) already skips D2H eviction for experts that have a RAM copy (`18.1 MB` / `1.41 ms` D2H in Stage 1D is only for the few VRAM-only slots).
+
+### Stage 1.5C: Draft Head, Issue `#2433`, & `liburing` `DirectFile`
+- **Draft Head**: `dflash2.bind(&native_head, ...)` and `mtp.bind(..., &native_head, ...)` already share `native_head` (`head_i8`, `486 MiB`) on single-GPU (`0 MiB` extra draft head VRAM).
+- **Issue `#2433`**: Fixed missing `cudaStreamSynchronize(m.cs)` / `cudaStreamSynchronize(m.copy)` on cancelled `Prefill::Run::execute()` before returning `false`.
+- **`liburing` `DirectFile`**: Installed `liburing-dev 2.14-1` and upgraded `src/platform/direct_file.cpp` (`QD=256`, zero `pread` worker threads). Cold benchmark at `--pcie-miss-share 0.25`: **1K `242.6` (`214.7` `s1 done`) | 8K `284.9` (`249.9` `s1 done`) | 32K `260.0` (`229.3` `s1 done`, `3,158.3` prefill tok/s)**.
+
+### Stage 1.5D: GLP Fail-Closed Metadata Checks
+- Added fail-closed checks in `control_vectors.cpp` for `glp.mode == "project"`, `glp.hook_point == "residual_stream_post_layer"`, `glp.spec_version` in `1..3`, and `glp.orthonormal == true`.
