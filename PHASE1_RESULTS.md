@@ -134,3 +134,39 @@ Cherry-picked `jesdga95/basalt` PR #2441 (`3d583b5c9` + `2a2e4b7af`) cleanly ont
 
 ### Stage 1.5D: GLP Fail-Closed Metadata Checks
 - Added fail-closed checks in `control_vectors.cpp` for `glp.mode == "project"`, `glp.hook_point == "residual_stream_post_layer"`, `glp.spec_version` in `1..3`, and `glp.orthonormal == true`.
+
+---
+
+## Stage 1.6: Realistic Sustained PL1 Load Check (4 × 512-Token Coding & Analytical Prompts)
+
+Ran 4 back-to-back `512`-token prompts (`coding_ringbuf`, `math_roofline`, `kernel_pl1_debug`, `cuda_hc_epilogue`) with normal reasoning enabled (`256` reasoning + `256` answer tokens, `temperature=0.6`) on the Stage 1.5 binary (`--pool-workers 12 --adapt-swaps 16 --adapt-decay 0.97 --vram-reserve-mib 128`).
+
+### 1. Summary Comparison
+| Configuration | Resident Slots | Total 4-Run Time | Mean `s1 done` (All 4) | Runs 3–4 Sustained Mean | Mean `dL` / `acc%` | CPU Power / Max Temp |
+| --- | --- | ---: | ---: | ---: | --- | --- |
+| **DFlash 2 + `--pcie-miss-share 0.25` (Winner)** | 4,335 (`4,314 MB`) | **19.17s** | **115.6 tok/s** | **115.5 tok/s** | `2.75` / `56.8%` | **91.7–97.6 W** / **86.0°C** |
+| DFlash 2 + `--pcie-miss-share 0.00` | 4,335 (`4,314 MB`) | 19.68s | 112.0 tok/s | 115.0 tok/s | `2.63` / `58.8%` | 99.4–105.5 W / 99.0°C |
+| DFlash 2 + `--pcie-miss-share 0.35` | 4,335 (`4,314 MB`) | 19.73s | 115.7 tok/s | 112.5 tok/s | `2.85` / `59.0%` | 90.7–100.6 W / 94.0°C |
+| `--drafter mtp` + `--pcie-miss-share 0.25` | 4,475 (`4,451 MB`) | 24.75s | 89.1 tok/s | 87.0 tok/s | `1.85` / `65.8%` | 91.1–97.0 W / 98.0°C |
+
+### 2. Per-Run Breakdown
+| Config | Run | `s1 done` (tok/s) | `acc%` | `dL` | `hit%` | `pcie%` | VRAM Max | GPU W / MHz | CPU W / P-Core / E-Core MHz / Temp |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| DFlash 2 (`0.25`) | 1 (`coding_ringbuf`) | 107.4 | 58% | 2.7 | 65.3% | 23.6% | 7,611 MiB | 49.7 W / 2,206 | 96.7 W / 4,639 / 3,948 / 75.0°C |
+| DFlash 2 (`0.25`) | 2 (`math_roofline`) | 124.1 | 59% | 3.0 | 80.5% | 12.9% | 7,611 MiB | 54.2 W / 2,169 | 97.6 W / 4,902 / 3,989 / 75.0°C |
+| DFlash 2 (`0.25`) | 3 (`kernel_pl1_debug`) | 109.9 | 49% | 2.5 | 88.2% | 7.4% | 7,611 MiB | 54.4 W / 2,026 | 91.7 W / 4,835 / 3,973 / 86.0°C |
+| DFlash 2 (`0.25`) | 4 (`cuda_hc_epilogue`) | 121.1 | 61% | 2.8 | 86.6% | 9.7% | 7,611 MiB | 54.4 W / 2,037 | 93.2 W / 4,885 / 3,948 / 80.0°C |
+| DFlash 2 (`0.00`) | 1 (`coding_ringbuf`) | 102.4 | 61% | 2.7 | 61.8% | 0.0% | 7,615 MiB | 47.4 W / 2,255 | 102.3 W / 4,582 / 4,157 / 91.0°C |
+| DFlash 2 (`0.00`) | 2 (`math_roofline`) | 115.7 | 56% | 2.8 | 74.4% | 0.0% | 7,615 MiB | 54.2 W / 2,249 | 105.5 W / 4,841 / 4,158 / 95.0°C |
+| DFlash 2 (`0.00`) | 3 (`kernel_pl1_debug`) | 112.6 | 56% | 2.4 | 83.7% | 0.0% | 7,615 MiB | 54.5 W / 1,954 | 99.4 W / 4,817 / 3,917 / 92.0°C |
+| DFlash 2 (`0.00`) | 4 (`cuda_hc_epilogue`) | 117.4 | 62% | 2.6 | 78.0% | 0.0% | 7,615 MiB | 54.4 W / 1,991 | 102.4 W / 4,676 / 4,168 / 99.0°C |
+| DFlash 2 (`0.35`) | 1 (`coding_ringbuf`) | 88.7 | 52% | 2.0 | 81.5% | 14.6% | 7,611 MiB | 49.3 W / 2,083 | 90.7 W / 4,624 / 4,391 / 84.0°C |
+| DFlash 2 (`0.35`) | 2 (`math_roofline`) | 149.2 | 67% | 4.1 | 83.0% | 16.1% | 7,611 MiB | 54.4 W / 2,114 | 100.6 W / 4,884 / 4,071 / 94.0°C |
+| DFlash 2 (`0.35`) | 3 (`kernel_pl1_debug`) | 108.9 | 57% | 2.5 | 90.1% | 7.8% | 7,611 MiB | 54.4 W / 2,019 | 94.9 W / 4,814 / 3,947 / 94.0°C |
+| DFlash 2 (`0.35`) | 4 (`cuda_hc_epilogue`) | 116.0 | 60% | 2.8 | 88.6% | 10.4% | 7,611 MiB | 54.4 W / 1,971 | 95.4 W / 4,860 / 3,976 / 92.0°C |
+| MTP (`0.25`) | 1 (`coding_ringbuf`) | 87.2 | 69% | 2.0 | 51.9% | 24.1% | 7,603 MiB | 51.7 W / 2,400 | 96.5 W / 4,625 / 4,317 / 91.0°C |
+| MTP (`0.25`) | 2 (`math_roofline`) | 95.2 | 68% | 2.0 | 82.4% | 9.5% | 7,533 MiB | 54.4 W / 2,156 | 97.0 W / 4,880 / 4,100 / 91.0°C |
+| MTP (`0.25`) | 3 (`kernel_pl1_debug`) | 83.1 | 62% | 1.6 | 88.4% | 6.1% | 7,535 MiB | 54.4 W / 2,022 | 91.1 W / 4,837 / 4,102 / 94.0°C |
+| MTP (`0.25`) | 4 (`cuda_hc_epilogue`) | 90.9 | 64% | 1.8 | 88.6% | 6.3% | 7,535 MiB | 54.4 W / 1,982 | 91.6 W / 4,836 / 4,078 / 98.0°C |
+
+**Conclusion:** DFlash 2 + `--pcie-miss-share 0.25` (`start_qwen4.sh` already locked to this exact configuration) delivers the fastest total sustained coding/analytical throughput (`115.6 tok/s` mean, `19.17s` total) and lowest CPU thermals (`75–86°C` vs `91–99°C` at `0.00`), beating MTP (`89.1 tok/s`) despite MTP's `+140` extra expert slots.
