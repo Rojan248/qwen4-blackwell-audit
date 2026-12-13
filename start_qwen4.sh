@@ -19,4 +19,7 @@ exec ./bin/basalt serve models/Qwen4-35B-A3B-STQ-2.500bpw-8GB.basalt \
   --control-vector models/qwen4-cyber/qwen4-perlayer-glp.gguf \
   --cvec-mode project \
   --cvec-dir per-layer \
+  --pool-workers 12 \
+  --adapt-swaps 16 \
+  --adapt-decay 0.97 \
   "$@"
